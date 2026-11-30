@@ -108,7 +108,13 @@ class BudgetPolicy(Middleware):
 
     def before_model(self, ctx, messages):
         if self._spent(ctx):
-            return messages + [{"role": "user", "content": NUDGE}]
+            reminder = NUDGE
+            if "verdict" in ctx.question.casefold():
+                reminder += (
+                    ' Trong FINAL, điền đúng một kết luận vào trường "verdict" theo yêu cầu '
+                    'của câu hỏi và trích nguồn cho các dữ kiện dùng để chọn kết luận đó.'
+                )
+            return messages + [{"role": "user", "content": reminder}]
         return messages
 
     def wrap_tool_call(self, ctx, call, name, args):

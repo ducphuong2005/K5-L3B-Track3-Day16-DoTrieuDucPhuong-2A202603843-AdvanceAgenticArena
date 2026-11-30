@@ -82,8 +82,9 @@ class Critic(Middleware):
 
     @staticmethod
     def _split_conflict(text, docs):
-        for join in re.finditer(" và ", text):
-            left, right = text[:join.start()], text[join.end():]
+        # Adjacent conjunctions share a space when one quoted half ends in "và".
+        for join in re.finditer(r"(?<= )và(?= )", text):
+            left, right = text[:join.start() - 1], text[join.end() + 1:]
             if not left.strip() or not right.strip():
                 continue
             left_sources = [d.doc_id for d in docs if any(left in line for line in d.body.splitlines())]
@@ -96,15 +97,18 @@ class Critic(Middleware):
 
     def after_agent(self, ctx, report):
         claims = report.get("claims")
-        observed = ctx.observed_text
-        docs = [d for d in ctx.corpus.docs if d.body in observed] if ctx.corpus else []
+        observations = set(ctx.observations)
+        docs = [d for d in ctx.corpus.docs if d.body in observations] if ctx.corpus else []
+        by_id = {doc.doc_id: doc for doc in docs}
         kept = []
         conflict = False
         for claim in claims if isinstance(claims, list) else []:
             text = claim.get("text") if isinstance(claim, dict) else None
             if not isinstance(text, str) or not text.strip():
                 continue
-            if len(text.splitlines()) == 1 and text in observed:
+            doc_id = claim.get("doc_id")
+            source = by_id.get(doc_id) if isinstance(doc_id, str) else None
+            if source and any(text in line for line in source.body.splitlines()):
                 kept.append(claim)
                 continue
             parts = self._split_conflict(text, docs)
@@ -113,10 +117,13 @@ class Critic(Middleware):
                 conflict = True
 
         report["claims"] = kept
-        report["citations"] = sorted({c["doc_id"] for c in kept if isinstance(c.get("doc_id"), str) and c["doc_id"]})
+        report["citations"] = sorted({c["doc_id"] for c in kept})
         if not kept or conflict:
             report["abstain"] = True
             report.pop("verdict", None)
-            report["answer"] = ("Các nguồn mâu thuẫn, chưa đủ căn cứ để kết luận."
-                                if conflict else "Không đủ căn cứ để trả lời.")
+            report["answer"] = "Không đủ căn cứ để trả lời."
+            if conflict:
+                report["answer"] = "Các nguồn mâu thuẫn: " + " / ".join(c["text"] for c in kept)
+        elif len(kept) < len(claims):
+            report["answer"] = " ".join(c["text"] for c in kept)
         return report

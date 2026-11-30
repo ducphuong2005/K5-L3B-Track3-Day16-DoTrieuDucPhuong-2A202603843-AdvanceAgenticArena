@@ -72,8 +72,8 @@ class CitationChecker(Middleware):
         if not isinstance(claims, list) or ctx.corpus is None:
             return report
 
-        observed = ctx.observed_text
-        docs = [doc for doc in ctx.corpus.docs if doc.body in observed]
+        observations = set(ctx.observations)
+        docs = [doc for doc in ctx.corpus.docs if doc.body in observations]
         citations = set()
         for claim in claims:
             if not isinstance(claim, dict):
