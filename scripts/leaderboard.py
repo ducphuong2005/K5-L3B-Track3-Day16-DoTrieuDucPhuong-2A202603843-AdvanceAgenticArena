@@ -192,7 +192,7 @@ def main(argv=None) -> int:
                 "model": entry.get("model", "?"),
                 "mean_total": round(total, 2),
                 "baseline": round(baseline, 2),
-                "gap": round(gap, 2),
+                "gap": round(round(total, 2) - round(baseline, 2), 2),
                 "verdict": label,
                 "is_baseline": bool(entry.get("baseline") or entry.get("kind") == "baseline"),
                 "advisory": bool(entry.get("advisory")),

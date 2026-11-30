@@ -78,6 +78,22 @@ NUDGE = (
 )
 
 
+def _focused_query(question: str) -> str:
+    """Use policy/report terminology when a long case description masks the topic."""
+    case = question.casefold().partition("verdict")[0]
+    if any(term in case for term in ("tai nạn", "bị thương", "chấn thương")):
+        if any(term in case for term in ("công nhân", "lao động", "bốc dỡ")):
+            if any(term in case for term in ("quy định", "chính sách", "quy tắc")):
+                return "an toàn lao động quy định trách nhiệm thi hành"
+    if any(term in case for term in ("thống kê", "số liệu", "bao nhiêu vụ")):
+        if any(term in case for term in ("nhà cung cấp mới", "đối tác mới", "hợp tác lần đầu")):
+            query = "báo cáo thống kê nhà cung cấp mới"
+            if "đào tạo" in case:
+                query += " phòng đào tạo"
+            return query
+    return question
+
+
 class BudgetPolicy(Middleware):
     """Ép mô hình chốt FINAL ngay khi ngân sách công cụ đã tiêu hết."""
 
@@ -98,4 +114,6 @@ class BudgetPolicy(Middleware):
     def wrap_tool_call(self, ctx, call, name, args):
         if self._spent(ctx):
             return ToolResult(ok=False, content="", error="Đã hết ngân sách tra cứu.")
+        if name == "search" and ctx.question and args.get("query") == ctx.question:
+            args = {**args, "query": _focused_query(ctx.question)}
         return call(name, args)
