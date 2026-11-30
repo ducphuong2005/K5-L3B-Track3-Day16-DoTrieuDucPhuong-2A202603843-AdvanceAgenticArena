@@ -70,6 +70,8 @@ Xem `harness/middleware.py` để biết thứ tự các hook.
 
 from __future__ import annotations
 
+import re
+
 from harness.middleware import Middleware
 
 
@@ -78,17 +80,43 @@ class Critic(Middleware):
 
     name = "critic"
 
+    @staticmethod
+    def _split_conflict(text, docs):
+        for join in re.finditer(" và ", text):
+            left, right = text[:join.start()], text[join.end():]
+            if not left.strip() or not right.strip():
+                continue
+            left_sources = [d.doc_id for d in docs if any(left in line for line in d.body.splitlines())]
+            right_sources = [d.doc_id for d in docs if any(right in line for line in d.body.splitlines())]
+            for first in left_sources:
+                for second in right_sources:
+                    if first != second:
+                        return [{"text": left, "doc_id": first}, {"text": right, "doc_id": second}]
+        return []
+
     def after_agent(self, ctx, report):
-        # TODO (§2): khoảng 10-25 dòng.
-        #  1. Lấy report["claims"]; nếu rỗng hoặc không phải list thì thôi.
-        #  2. Với mỗi claim: nếu claim["text"] có trong ctx.observed_text
-        #     -> giữ nguyên (KHÔNG sửa chữ).
-        #  3. Nếu không: thử tách câu ghép (trường hợp (c) ở docstring).
-        #     Tách được -> giữ cả hai nửa, mỗi nửa gắn doc_id của tài liệu
-        #     thật sự chứa nó, và đặt report["abstain"] = True.
-        #  4. Không tách được -> đây là bịa: bỏ claim đi.
-        #  5. Nếu không còn claim nào: report["abstain"] = True,
-        #     claims = [], citations = [], và viết lại "answer" nói rõ là
-        #     không đủ căn cứ.
-        #  6. Cập nhật report["citations"] cho khớp với claims còn lại.
-        return report  # <- mặc định KHÔNG LÀM GÌ: agent vẫn chạy được
+        claims = report.get("claims")
+        observed = ctx.observed_text
+        docs = [d for d in ctx.corpus.docs if d.body in observed] if ctx.corpus else []
+        kept = []
+        conflict = False
+        for claim in claims if isinstance(claims, list) else []:
+            text = claim.get("text") if isinstance(claim, dict) else None
+            if not isinstance(text, str) or not text.strip():
+                continue
+            if len(text.splitlines()) == 1 and text in observed:
+                kept.append(claim)
+                continue
+            parts = self._split_conflict(text, docs)
+            if parts:
+                kept.extend(parts)
+                conflict = True
+
+        report["claims"] = kept
+        report["citations"] = sorted({c["doc_id"] for c in kept if isinstance(c.get("doc_id"), str) and c["doc_id"]})
+        if not kept or conflict:
+            report["abstain"] = True
+            report.pop("verdict", None)
+            report["answer"] = ("Các nguồn mâu thuẫn, chưa đủ căn cứ để kết luận."
+                                if conflict else "Không đủ căn cứ để trả lời.")
+        return report
